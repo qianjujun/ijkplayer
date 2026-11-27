@@ -17,7 +17,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y nasm yasm
-          sdkmanager 'ndk;22.1.7171670'
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/android-ndk-r22b.zip" https://dl.google.com/android/repository/android-ndk-r22b-linux-x86_64.zip
+          unzip -q "$RUNNER_TEMP/android-ndk-r22b.zip" -d "$RUNNER_TEMP"
+          grep -Eq '^Pkg.Revision = 22\.1\.7171670$' "$RUNNER_TEMP/android-ndk-r22b/source.properties"
+          echo "ANDROID_NDK=$RUNNER_TEMP/android-ndk-r22b" >> "$GITHUB_ENV"
       - name: Build FFmpeg and IJK
         shell: bash
         run: |
@@ -25,7 +28,6 @@ jobs:
           cd ijk
           git checkout --detach df9e456a4ef4c770bc97bb179d58a0cf9d529011
           bash init-android-ffmpeg5.sh
-          export ANDROID_NDK="$ANDROID_HOME/ndk/22.1.7171670"
           export FFMPEG5_SOURCE="$PWD/extra/ffmpeg5"
           export OPENSSL_SOURCE="$PWD/extra/openssl-3.5.9"
           sed -i 's/module-lite-more\.sh/module-default.sh/g' android/contrib/compile-ffmpeg5.sh
@@ -42,7 +44,7 @@ jobs:
           grep -qx '#define CONFIG_HEVC_DECODER 1' artifact/config_components.h
           awk '$1 == "#define" && $2 ~ /^CONFIG_.*_(DECODER|DEMUXER|PARSER)$/ && $3 == 1 { print $2 }' \
             artifact/config_components.h | sort > artifact/enabled-components.txt
-          readelf="$ANDROID_HOME/ndk/22.1.7171670/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          readelf="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           for library in artifact/arm64-v8a/*.so; do
             "$readelf" -h -lW "$library" | tee -a artifact/elf-headers.txt
             "$readelf" -h "$library" | grep -q AArch64
