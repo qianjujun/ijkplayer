@@ -1,0 +1,56 @@
+name: Build ARM64 IJK with broad codec support
+on:
+  push:
+    branches: [build/ijk-arm64-wide-codecs]
+    paths: [.github/workflows/ijk-arm64.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm yasm
+          sdkmanager 'ndk;22.1.7171670'
+      - name: Build FFmpeg and IJK
+        shell: bash
+        run: |
+          git clone --branch ffmpeg-5.0 --single-branch https://github.com/CarGuo/ijkplayer.git ijk
+          cd ijk
+          git checkout --detach df9e456a4ef4c770bc97bb179d58a0cf9d529011
+          bash init-android-ffmpeg5.sh
+          export ANDROID_NDK="$ANDROID_HOME/ndk/22.1.7171670"
+          export FFMPEG5_SOURCE="$PWD/extra/ffmpeg5"
+          export OPENSSL_SOURCE="$PWD/extra/openssl-3.5.9"
+          sed -i 's/module-lite-more\.sh/module-default.sh/g' android/contrib/compile-ffmpeg5.sh
+          bash android/contrib/compile-ffmpeg5.sh arm64
+          (cd android && bash compile-ijk.sh arm64)
+      - name: Verify and collect libraries
+        shell: bash
+        run: |
+          output=ijk/android/contrib/build/ffmpeg-arm64/output
+          native=ijk/android/ijkplayer/ijkplayer-arm64/src/main/libs/arm64-v8a
+          mkdir -p artifact/arm64-v8a
+          cp "$native"/libijk{ffmpeg,player,sdl}.so artifact/arm64-v8a/
+          cp "$output/build-manifest.txt" "$output/include/config_components.h" artifact/
+          grep -qx '#define CONFIG_HEVC_DECODER 1' artifact/config_components.h
+          awk '$1 == "#define" && $2 ~ /^CONFIG_.*_(DECODER|DEMUXER|PARSER)$/ && $3 == 1 { print $2 }' \
+            artifact/config_components.h | sort > artifact/enabled-components.txt
+          readelf="$ANDROID_HOME/ndk/22.1.7171670/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for library in artifact/arm64-v8a/*.so; do
+            "$readelf" -h -lW "$library" | tee -a artifact/elf-headers.txt
+            "$readelf" -h "$library" | grep -q AArch64
+            "$readelf" -lW "$library" | python3 -c 'import sys; rows = [s.split() for s in sys.stdin]; loads = [r for r in rows if r and r[0] == "LOAD"]; assert loads and all(int(r[-1], 16) >= 16384 for r in loads)'
+          done
+          (cd artifact && sha256sum arm64-v8a/*.so > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ijk-arm64-wide-codecs
+          path: artifact/
+          if-no-files-found: error
