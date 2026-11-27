@@ -30,7 +30,8 @@ jobs:
           bash init-android-ffmpeg5.sh
           export FFMPEG5_SOURCE="$PWD/extra/ffmpeg5"
           export OPENSSL_SOURCE="$PWD/extra/openssl-3.5.9"
-          sed -i 's/module-lite-more\.sh/module-default.sh/g' android/contrib/compile-ffmpeg5.sh
+          sed -E '/ --disable-(decoders|demuxers|parsers)"$/d' config/module-lite-more.sh > config/module-wide-playback.sh
+          sed -i 's/module-lite-more\.sh/module-wide-playback.sh/g' android/contrib/compile-ffmpeg5.sh
           bash android/contrib/compile-ffmpeg5.sh arm64
           (cd android && bash compile-ijk.sh arm64)
       - name: Verify and collect libraries
